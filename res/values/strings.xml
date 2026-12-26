@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Véu</string>
+    <string name="accessibility_label">Véu — Filtro Anti-Vício</string>
+    <string name="accessibility_description">Detecta áreas viciantes (Status/Stories, Reels/Shorts, Explorar e Em alta) dentro de apps sociais para aplicar um véu suave mantendo as cores originais e o conteúdo de quem você segue. Nenhum dado sai do aparelho.</string>
+</resources>
