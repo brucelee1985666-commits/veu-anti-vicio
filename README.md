@@ -12,7 +12,7 @@ App Android leve e focado em **manter as cores originais dos apps** e **só o co
    - Cliques 5+: **pausa de respiração de 5 segundos** antes de permitir abrir.
 
 ## Como instalar no Android
-1. Baixe o arquivo `veu-anti-vicio-v1.0.apk` na aba **Releases**.
+1. Baixe o APK direto no celular: **[veu-anti-vicio-v1.0.apk](https://github.com/brucelee1985666-commits/veu-anti-vicio/raw/main/releases/veu-anti-vicio-v1.0.apk)**
 2. Abra o arquivo baixado no celular e permita **Instalar apps desconhecidos** se o Android pedir.
 3. Abra o **Véu** e ative as 3 permissões guiadas na tela inicial:
    - **Acesso ao uso do aparelho**
