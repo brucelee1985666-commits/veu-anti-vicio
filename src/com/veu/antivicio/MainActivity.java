@@ -1,7 +1,9 @@
 package com.veu.antivicio;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -14,22 +16,25 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
-import android.widget.CompoundButton;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
+import java.util.Set;
 
 /**
- * Clean, calm native UI for Véu Android:
- * - Guides the 3 Android permissions (Usage Access, Overlay, Accessibility)
- * - Displays REAL daily screen time from UsageStatsManager
- * - Preserves original colors of all apps
- * - Provides 4 simple toggles + live click-level sensor + minimized app examples
+ * Véu v2.0 native UI:
+ * - Zero craving: 100% opaque solid cover + instant Back/Home blocking
+ * - Tailored per app: user picks installed apps and chooses exact action & triggers per app
+ * - Low latency: single-pass AccessibilityService with notificationTimeout = 0
  */
 public final class MainActivity extends Activity {
     private VeuPrefs prefs;
@@ -46,7 +51,7 @@ public final class MainActivity extends Activity {
 
         contentContainer = new LinearLayout(this);
         contentContainer.setOrientation(LinearLayout.VERTICAL);
-        contentContainer.setPadding(dp(18), dp(22), dp(18), dp(36));
+        contentContainer.setPadding(dp(16), dp(20), dp(16), dp(36));
 
         scroll.addView(contentContainer, matchWrap());
         setContentView(scroll);
@@ -87,13 +92,13 @@ public final class MainActivity extends Activity {
         tcLp.leftMargin = dp(12);
 
         TextView title = new TextView(this);
-        title.setText("Véu");
+        title.setText("Véu 2.0");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#18181B"));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Cores originais · Só quem você segue");
+        subtitle.setText("Bloqueio sólido instantâneo · Por app");
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         subtitle.setTextColor(Color.parseColor("#71717A"));
 
@@ -101,13 +106,13 @@ public final class MainActivity extends Activity {
         titleCol.addView(subtitle);
         header.addView(titleCol, tcLp);
 
-        // Master Switch
         Switch master = new Switch(this);
         master.setChecked(prefs.isFilterEnabled());
         master.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 prefs.setFilterEnabled(isChecked);
+                if (!isChecked) VeuAccessibilityService.hideOverlayIfRunning();
                 Toast.makeText(MainActivity.this, isChecked ? "Véu ativo" : "Véu pausado", Toast.LENGTH_SHORT).show();
             }
         });
@@ -116,27 +121,27 @@ public final class MainActivity extends Activity {
 
         // 1. Permissions Card
         LinearLayout permCard = makeCard();
-        addCardHeader(permCard, "1. Ativar proteção no Android", "Toque nos itens abaixo para liberar o filtro real.");
+        addCardHeader(permCard, "1. Permissões no Android", "Necessárias para o bloqueio sólido sem atraso.");
 
         boolean hasUsage = UsageHelper.hasUsageAccess(this);
         boolean hasOverlay = Settings.canDrawOverlays(this);
         boolean hasAcc = isAccessibilityEnabled();
 
-        permCard.addView(makePermRow("Acesso ao uso do aparelho", "Descobre onde você passa mais tempo", hasUsage, new View.OnClickListener() {
+        permCard.addView(makePermRow("Acesso ao uso", "Detecta onde você mais passa tempo", hasUsage, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 safeStart(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
             }
         }), topMargin(10));
 
-        permCard.addView(makePermRow("Sobreposição na tela", "Permite tampar só o bloco viciante", hasOverlay, new View.OnClickListener() {
+        permCard.addView(makePermRow("Sobreposição sólida", "Cobre 100% opaco (sem vazar atrás)", hasOverlay, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 safeStart(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
             }
         }), topMargin(8));
 
-        permCard.addView(makePermRow("Filtro automático (Acessibilidade)", "Detecta Status, Reels, Shorts e Em alta", hasAcc, new View.OnClickListener() {
+        permCard.addView(makePermRow("Acessibilidade em tempo real", "Fecha Reels/Shorts antes de aparecerem", hasAcc, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -145,7 +150,7 @@ public final class MainActivity extends Activity {
 
         if (!hasAcc) {
             TextView tip = new TextView(this);
-            tip.setText("Dica Android 13+: se Acessibilidade aparecer bloqueada, abra Configurações do App → menu ⋮ → Permitir configurações restritas.");
+            tip.setText("Android 13+: se Acessibilidade estiver bloqueada, abra Configurações → Apps → Véu → ⋮ → Permitir configurações restritas.");
             tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             tip.setTextColor(Color.parseColor("#52525B"));
             tip.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -153,96 +158,142 @@ public final class MainActivity extends Activity {
             tipBg.setColor(Color.parseColor("#F4F4F5"));
             tipBg.setCornerRadius(dp(12));
             tip.setBackground(tipBg);
-            permCard.addView(tip, topMargin(12));
+            permCard.addView(tip, topMargin(10));
+        }
+        contentContainer.addView(permCard, topMargin(14));
+
+        // 2. Anti-craving Mode Card
+        LinearLayout antiCard = makeCard();
+        addCardHeader(antiCard, "2. Modo sem abstinência", "Remove o efeito de ver atrás do véu e a tentação de clicar.");
+
+        antiCard.addView(makeBoolRow(
+                "Superfície 100% lisa (sem texto)",
+                "Mostra só cor sólida do próprio app, sem lembrar o que está escondido.",
+                prefs.isSilentMode(),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        prefs.setSilentMode(checked);
+                    }
+                }
+        ), topMargin(8));
+
+        antiCard.addView(makeBoolRow(
+                "Permitir abertura ocasional",
+                "Desligado = bloqueio firme. Ligado = segurar por 1s no véu abre a pergunta.",
+                prefs.isOccasionalAllowed(),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        prefs.setOccasionalAllowed(checked);
+                    }
+                }
+        ), topMargin(6));
+        contentContainer.addView(antiCard, topMargin(14));
+
+        // 3. Per-App Adapted Filter Card
+        LinearLayout appsCard = makeCard();
+        addCardHeader(appsCard, "3. Apps escolhidos por você", "Toque em qualquer app para adaptar o que bloquear e como agir.");
+
+        Set<String> selected = prefs.getSelectedPackages();
+        if (selected.isEmpty()) {
+            TextView none = new TextView(this);
+            none.setText("Nenhum app selecionado ainda. Toque em \"Escolher apps\" abaixo.");
+            none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            none.setTextColor(Color.parseColor("#71717A"));
+            appsCard.addView(none, topMargin(10));
+        } else {
+            for (final String pkg : selected) {
+                final VeuPrefs.AppRule rule = prefs.getRule(pkg);
+                if (!rule.enabled) continue;
+                final String appLabel = UsageHelper.resolveAppLabel(this, pkg);
+                appsCard.addView(makeSelectedAppRow(appLabel, rule, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openAppConfigDialog(pkg, appLabel);
+                    }
+                }), topMargin(8));
+            }
         }
 
-        contentContainer.addView(permCard, topMargin(16));
+        Button pickAppsBtn = makePrimaryButton("+ Escolher ou adicionar apps");
+        pickAppsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openAppPickerDialog();
+            }
+        });
+        appsCard.addView(pickAppsBtn, topMargin(12));
+        contentContainer.addView(appsCard, topMargin(14));
 
-        // 2. Real Usage Diagnosis Card
+        // 4. Real Usage Diagnosis Card
         LinearLayout usageCard = makeCard();
-        addCardHeader(usageCard, "2. Onde você mais passa tempo", "Leitura real do aparelho (mantida apenas localmente).");
-
+        addCardHeader(usageCard, "4. Onde você mais passa tempo", "Leitura local de hoje (UsageStatsManager).");
         if (!hasUsage) {
             TextView empty = new TextView(this);
-            empty.setText("Libere o \"Acesso ao uso do aparelho\" acima para gerar o diagnóstico real dos seus apps.");
+            empty.setText("Ative \"Acesso ao uso\" acima para ver seus apps mais usados.");
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             empty.setTextColor(Color.parseColor("#71717A"));
-            usageCard.addView(empty, topMargin(10));
+            usageCard.addView(empty, topMargin(8));
         } else {
             List<UsageHelper.AppUsageRow> rows = UsageHelper.getTopUsage(this, 5);
             if (rows.isEmpty()) {
-                TextView none = new TextView(this);
-                none.setText("Ainda não há dados suficientes hoje. Use seus apps normalmente e volte aqui.");
-                none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                none.setTextColor(Color.parseColor("#71717A"));
-                usageCard.addView(none, topMargin(10));
+                TextView empty = new TextView(this);
+                empty.setText("Sem dados suficientes hoje ainda.");
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                empty.setTextColor(Color.parseColor("#71717A"));
+                usageCard.addView(empty, topMargin(8));
             } else {
                 long maxMs = rows.get(0).foregroundMs;
-                for (UsageHelper.AppUsageRow row : rows) {
+                for (final UsageHelper.AppUsageRow row : rows) {
                     LinearLayout r = new LinearLayout(this);
                     r.setOrientation(LinearLayout.VERTICAL);
 
-                    LinearLayout topLine = new LinearLayout(this);
-                    topLine.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout line = new LinearLayout(this);
+                    line.setOrientation(LinearLayout.HORIZONTAL);
                     TextView name = new TextView(this);
-                    name.setText(row.label + (row.monitored ? " · " + row.culprit : ""));
+                    name.setText(row.label);
                     name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                     name.setTextColor(Color.parseColor("#18181B"));
                     name.setSingleLine(true);
                     name.setEllipsize(TextUtils.TruncateAt.END);
-                    topLine.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                    line.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
                     TextView dur = new TextView(this);
                     dur.setText(UsageHelper.formatDuration(row.foregroundMs));
                     dur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                     dur.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
                     dur.setTextColor(Color.parseColor("#18181B"));
-                    topLine.addView(dur);
+                    line.addView(dur);
 
                     ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
                     pb.setMax(100);
                     pb.setProgress(Math.max(4, (int) ((row.foregroundMs * 100L) / Math.max(1L, maxMs))));
 
-                    r.addView(topLine);
-                    r.addView(pb, topMargin(4));
+                    r.addView(line);
+                    r.addView(pb, topMargin(3));
+                    r.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            openAppConfigDialog(row.packageName, row.label);
+                        }
+                    });
                     usageCard.addView(r, topMargin(10));
                 }
             }
         }
         contentContainer.addView(usageCard, topMargin(14));
 
-        // 3. Simple 4-Toggle Filter Card
-        LinearLayout filterCard = makeCard();
-        addCardHeader(filterCard, "3. O que tampar (cores originais intactas)", "Os apps continuam com as cores normais. Só o excesso recebe véu.");
+        // 5. Real-Time Interception Stats
+        LinearLayout statsCard = makeCard();
+        addCardHeader(statsCard, "Resumo da proteção", "Bloqueios rápidos evitam que o cérebro veja a tela viciante.");
 
-        filterCard.addView(makeRuleToggle(VeuPrefs.CAT_STATUS, "Status / Stories", "Tampa a fileira de atualizações rápidas no topo."), topMargin(8));
-        filterCard.addView(makeRuleToggle(VeuPrefs.CAT_DISCOVER, "Feed sugerido / Explorar", "Mantém posts de amigos que você acompanha."), topMargin(6));
-        filterCard.addView(makeRuleToggle(VeuPrefs.CAT_SHORTS, "Vídeos curtos (Reels / Shorts / TikTok)", "Bloqueia a rolagem vertical infinita."), topMargin(6));
-        filterCard.addView(makeRuleToggle(VeuPrefs.CAT_TRENDS, "Em alta e Autoplay", "Evita recomendações ansiosas em cadeia."), topMargin(6));
-        contentContainer.addView(filterCard, topMargin(14));
-
-        // 4. Visual Examples Card (Original vs Sem Status vs Sem Shorts vs Sem Feed)
-        LinearLayout exCard = makeCard();
-        addCardHeader(exCard, "Exemplos: como fica minimizado", "Ideia visual mantendo sempre as cores originais do app.");
-        LinearLayout exGrid = new LinearLayout(this);
-        exGrid.setOrientation(LinearLayout.HORIZONTAL);
-        exGrid.addView(makeMiniConcept("Sem Status", "#0EA5E9", "Feed sobe limpo"), weightCol(1, 0, 4));
-        exGrid.addView(makeMiniConcept("Sem Reels", "#10B981", "Só fotos e DMs"), weightCol(1, 4, 4));
-        exGrid.addView(makeMiniConcept("Sem Feed", "#18181B", "Busca e amigos"), weightCol(1, 4, 0));
-        exCard.addView(exGrid, topMargin(12));
-        contentContainer.addView(exCard, topMargin(14));
-
-        // 5. Adaptive Click-Level Sensor Card
-        LinearLayout sensorCard = makeCard();
-        int clicks = prefs.getClickCount();
-        addCardHeader(sensorCard, "Pergunta inteligente (nível de clique)", "A opção de abrir mais só aparece ocasionalmente e fica mais firme se houver muitos cliques.");
-
-        LinearLayout stats = new LinearLayout(this);
-        stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.addView(makeStatBox(String.valueOf(clicks), "Cliques"), weightCol(1, 0, 4));
-        stats.addView(makeStatBox(VeuPrefs.getImpulseLabel(clicks), "Nível"), weightCol(1, 4, 4));
-        stats.addView(makeStatBox(String.valueOf(prefs.getKeptCount()), "Mantidos"), weightCol(1, 4, 0));
-        sensorCard.addView(stats, topMargin(10));
+        LinearLayout statsRow = new LinearLayout(this);
+        statsRow.setOrientation(LinearLayout.HORIZONTAL);
+        statsRow.addView(makeStatBox(String.valueOf(prefs.getBlockedEvents()), "Bloqueios"), weightCol(1, 0, 4));
+        statsRow.addView(makeStatBox(VeuPrefs.getImpulseLabel(prefs.getClickCount()), "Impulso"), weightCol(1, 4, 4));
+        statsRow.addView(makeStatBox(String.valueOf(prefs.getKeptCount()), "Mantidos"), weightCol(1, 4, 0));
+        statsCard.addView(statsRow, topMargin(10));
 
         String lastLog = prefs.getLastLog();
         if (!TextUtils.isEmpty(lastLog)) {
@@ -250,37 +301,217 @@ public final class MainActivity extends Activity {
             log.setText("Última ação: " + lastLog);
             log.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             log.setTextColor(Color.parseColor("#52525B"));
-            sensorCard.addView(log, topMargin(10));
+            statsCard.addView(log, topMargin(8));
         }
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        Button testBtn = makePrimaryButton("Testar pergunta agora");
+        Button testBtn = makeSecondaryButton("Testar pausa");
         testBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Intent i = new Intent(MainActivity.this, DecisionActivity.class);
+                i.putExtra(DecisionActivity.EXTRA_PACKAGE, "com.instagram.android");
                 i.putExtra(DecisionActivity.EXTRA_CATEGORY, VeuPrefs.CAT_SHORTS);
                 i.putExtra(DecisionActivity.EXTRA_APP_LABEL, "Instagram");
                 startActivity(i);
             }
         });
-        btnRow.addView(testBtn, weightCol(2, 0, 6));
+        btnRow.addView(testBtn, weightCol(1, 0, 4));
 
         Button resetBtn = makeSecondaryButton("Zerar");
         resetBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                prefs.resetClicks();
+                prefs.resetStats();
                 renderUI();
-                Toast.makeText(MainActivity.this, "Sensor zerado", Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, "Estatísticas zeradas", Toast.LENGTH_SHORT).show();
             }
         });
-        btnRow.addView(resetBtn, weightCol(1, 6, 0));
+        btnRow.addView(resetBtn, weightCol(1, 4, 0));
 
-        sensorCard.addView(btnRow, topMargin(12));
-        contentContainer.addView(sensorCard, topMargin(14));
+        statsCard.addView(btnRow, topMargin(10));
+        contentContainer.addView(statsCard, topMargin(14));
+    }
+
+    private void openAppPickerDialog() {
+        final List<UsageHelper.InstalledApp> apps = UsageHelper.getInstalledApps(this);
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "Não foi possível listar apps instalados.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[apps.size()];
+        final boolean[] checked = new boolean[apps.size()];
+        Set<String> selected = prefs.getSelectedPackages();
+
+        for (int i = 0; i < apps.size(); i++) {
+            UsageHelper.InstalledApp a = apps.get(i);
+            labels[i] = a.label + (a.recommended ? " (recomendado)" : "");
+            checked[i] = selected.contains(a.packageName) && prefs.getRule(a.packageName).enabled;
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher apps para filtrar")
+                .setMultiChoiceItems(labels, checked, new DialogInterface.OnMultiChoiceClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which, boolean isChecked) {
+                        checked[which] = isChecked;
+                    }
+                })
+                .setPositiveButton("Salvar", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        for (int i = 0; i < apps.size(); i++) {
+                            prefs.togglePackage(apps.get(i).packageName, checked[i]);
+                        }
+                        renderUI();
+                        Toast.makeText(MainActivity.this, "Lista de apps atualizada", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void openAppConfigDialog(final String pkg, final String appLabel) {
+        final VeuPrefs.AppRule rule = prefs.getRule(pkg);
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(14), dp(20), dp(6));
+
+        final CheckBox cbEnabled = new CheckBox(this);
+        cbEnabled.setText("Ativar filtro em " + appLabel);
+        cbEnabled.setChecked(rule.enabled);
+        form.addView(cbEnabled);
+
+        TextView actTitle = new TextView(this);
+        actTitle.setText("Como agir ao detectar conteúdo viciante:");
+        actTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        actTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        actTitle.setTextColor(Color.parseColor("#18181B"));
+        form.addView(actTitle, topMargin(12));
+
+        final RadioGroup rg = new RadioGroup(this);
+        final RadioButton rbBack = new RadioButton(this);
+        rbBack.setText("Bloquear e voltar (mais rápido, zero abstinência)");
+        rbBack.setId(View.generateViewId());
+        final RadioButton rbSolid = new RadioButton(this);
+        rbSolid.setText("Cobrir 100% opaco (sem vazar nada)");
+        rbSolid.setId(View.generateViewId());
+        final RadioButton rbClose = new RadioButton(this);
+        rbClose.setText("Fechar o app imediatamente");
+        rbClose.setId(View.generateViewId());
+        rg.addView(rbBack);
+        rg.addView(rbSolid);
+        rg.addView(rbClose);
+
+        if (VeuPrefs.ACTION_CLOSE.equals(rule.actionMode)) rg.check(rbClose.getId());
+        else if (VeuPrefs.ACTION_SOLID.equals(rule.actionMode)) rg.check(rbSolid.getId());
+        else rg.check(rbBack.getId());
+        form.addView(rg, topMargin(4));
+
+        TextView secTitle = new TextView(this);
+        secTitle.setText("O que bloquear neste app:");
+        secTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        secTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        secTitle.setTextColor(Color.parseColor("#18181B"));
+        form.addView(secTitle, topMargin(12));
+
+        final CheckBox cbStatus = new CheckBox(this);
+        cbStatus.setText("Status / Stories");
+        cbStatus.setChecked(rule.blockStatus);
+        final CheckBox cbDiscover = new CheckBox(this);
+        cbDiscover.setText("Explorar / Sugeridos");
+        cbDiscover.setChecked(rule.blockDiscover);
+        final CheckBox cbShorts = new CheckBox(this);
+        cbShorts.setText("Vídeos curtos (Reels / Shorts / Para Você)");
+        cbShorts.setChecked(rule.blockShorts);
+        final CheckBox cbTrends = new CheckBox(this);
+        cbTrends.setText("Em alta / Autoplay");
+        cbTrends.setChecked(rule.blockTrends);
+        final CheckBox cbDark = new CheckBox(this);
+        cbDark.setText("Usar cobertura preta (combina com modo escuro)");
+        cbDark.setChecked(rule.darkSurface);
+
+        form.addView(cbStatus);
+        form.addView(cbDiscover);
+        form.addView(cbShorts);
+        form.addView(cbTrends);
+        form.addView(cbDark, topMargin(6));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Filtro: " + appLabel)
+                .setView(form)
+                .setPositiveButton("Salvar", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        rule.enabled = cbEnabled.isChecked();
+                        int checkedId = rg.getCheckedRadioButtonId();
+                        if (checkedId == rbClose.getId()) rule.actionMode = VeuPrefs.ACTION_CLOSE;
+                        else if (checkedId == rbSolid.getId()) rule.actionMode = VeuPrefs.ACTION_SOLID;
+                        else rule.actionMode = VeuPrefs.ACTION_BACK;
+                        rule.blockStatus = cbStatus.isChecked();
+                        rule.blockDiscover = cbDiscover.isChecked();
+                        rule.blockShorts = cbShorts.isChecked();
+                        rule.blockTrends = cbTrends.isChecked();
+                        rule.darkSurface = cbDark.isChecked();
+                        prefs.saveRule(rule);
+                        prefs.clearUnlocksForPackage(pkg);
+                        renderUI();
+                        Toast.makeText(MainActivity.this, "Filtro de " + appLabel + " salvo", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private View makeSelectedAppRow(String label, VeuPrefs.AppRule rule, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#F8FAFC"));
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), Color.parseColor("#E2E8F0"));
+        row.setBackground(bg);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(Color.parseColor("#18181B"));
+
+        StringBuilder summary = new StringBuilder();
+        summary.append(VeuPrefs.getActionLabel(rule.actionMode));
+        if (rule.blockShorts) summary.append(" · Shorts/Reels");
+        if (rule.blockStatus) summary.append(" · Status");
+        if (rule.blockDiscover) summary.append(" · Explorar");
+        if (rule.blockTrends) summary.append(" · Em alta");
+
+        TextView d = new TextView(this);
+        d.setText(summary.toString());
+        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        d.setTextColor(Color.parseColor("#71717A"));
+        d.setSingleLine(true);
+        d.setEllipsize(TextUtils.TruncateAt.END);
+
+        col.addView(t);
+        col.addView(d);
+        row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView edit = new TextView(this);
+        edit.setText("Ajustar");
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        edit.setTypeface(Typeface.DEFAULT_BOLD);
+        edit.setTextColor(Color.parseColor("#18181B"));
+        edit.setPadding(dp(8), dp(4), dp(4), dp(4));
+        row.addView(edit);
+
+        row.setOnClickListener(click);
+        return row;
     }
 
     private LinearLayout makeCard() {
@@ -343,13 +574,8 @@ public final class MainActivity extends Activity {
         pill.setPadding(dp(10), dp(5), dp(10), dp(5));
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setCornerRadius(dp(999));
-        if (granted) {
-            pillBg.setColor(Color.parseColor("#10B981"));
-            pill.setTextColor(Color.WHITE);
-        } else {
-            pillBg.setColor(Color.parseColor("#18181B"));
-            pill.setTextColor(Color.WHITE);
-        }
+        pillBg.setColor(Color.parseColor(granted ? "#10B981" : "#18181B"));
+        pill.setTextColor(Color.WHITE);
         pill.setBackground(pillBg);
         row.addView(pill);
 
@@ -357,17 +583,17 @@ public final class MainActivity extends Activity {
         return row;
     }
 
-    private View makeRuleToggle(final String category, String titleText, String descText) {
+    private View makeBoolRow(String titleText, String descText, boolean checked, CompoundButton.OnCheckedChangeListener listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(4), dp(8), dp(4), dp(8));
+        row.setPadding(dp(4), dp(6), dp(4), dp(6));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView t = new TextView(this);
         t.setText(titleText);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.parseColor("#18181B"));
         TextView d = new TextView(this);
@@ -379,47 +605,10 @@ public final class MainActivity extends Activity {
         row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Switch sw = new Switch(this);
-        sw.setChecked(prefs.isCategoryBlocked(category));
-        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                prefs.setCategoryBlocked(category, isChecked);
-            }
-        });
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener(listener);
         row.addView(sw);
         return row;
-    }
-
-    private View makeMiniConcept(String label, String colorHex, String note) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(10), dp(10), dp(10), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#F8FAFC"));
-        bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1), Color.parseColor("#E2E8F0"));
-        box.setBackground(bg);
-
-        View bar = new View(this);
-        GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(Color.parseColor(colorHex));
-        barBg.setCornerRadius(dp(8));
-        bar.setBackground(barBg);
-        box.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26)));
-
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.parseColor("#18181B"));
-        box.addView(t, topMargin(8));
-
-        TextView n = new TextView(this);
-        n.setText(note);
-        n.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        n.setTextColor(Color.parseColor("#71717A"));
-        box.addView(n, topMargin(2));
-        return box;
     }
 
     private View makeStatBox(String value, String label) {
@@ -483,9 +672,7 @@ public final class MainActivity extends Activity {
             );
             if (TextUtils.isEmpty(enabled)) return false;
             ComponentName target = new ComponentName(this, VeuAccessibilityService.class);
-            String flat = target.flattenToString();
-            String shortFlat = target.flattenToShortString();
-            return enabled.contains(flat) || enabled.contains(shortFlat);
+            return enabled.contains(target.flattenToString()) || enabled.contains(target.flattenToShortString());
         } catch (Throwable ignored) {
             return false;
         }
@@ -495,7 +682,7 @@ public final class MainActivity extends Activity {
         try {
             startActivity(intent);
         } catch (Throwable t) {
-            Toast.makeText(this, "Abra as Configurações do Android manualmente.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Abra as Configurações manualmente.", Toast.LENGTH_LONG).show();
         }
     }
 

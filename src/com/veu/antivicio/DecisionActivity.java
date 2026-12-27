@@ -1,6 +1,7 @@
 package com.veu.antivicio;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -14,10 +15,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Calm bottom-sheet prompt that adapts its message and friction level
- * based on how many times the user has clicked to widen the filter.
+ * Calm bottom-sheet prompt shown only when the user enables occasional unlock
+ * and deliberately long-presses a solid veil (or tests it from the app).
  */
 public final class DecisionActivity extends Activity {
+    public static final String EXTRA_PACKAGE = "extra_package";
     public static final String EXTRA_CATEGORY = "extra_category";
     public static final String EXTRA_APP_LABEL = "extra_app_label";
 
@@ -27,6 +29,9 @@ public final class DecisionActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        final String pkg = getIntent().getStringExtra(EXTRA_PACKAGE) != null
+                ? getIntent().getStringExtra(EXTRA_PACKAGE)
+                : "com.instagram.android";
         final String category = getIntent().getStringExtra(EXTRA_CATEGORY) != null
                 ? getIntent().getStringExtra(EXTRA_CATEGORY)
                 : VeuPrefs.CAT_DISCOVER;
@@ -38,7 +43,6 @@ public final class DecisionActivity extends Activity {
         final int clicks = prefs.recordAttemptClick();
         final String catLabel = VeuPrefs.getCategoryLabel(category);
 
-        // Full-screen dim wrapper aligned to bottom
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.BOTTOM);
@@ -60,11 +64,9 @@ public final class DecisionActivity extends Activity {
         card.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                // Consume tap inside sheet
             }
         });
 
-        // Badge
         TextView badge = new TextView(this);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
@@ -97,71 +99,66 @@ public final class DecisionActivity extends Activity {
 
         final int unlockMinutes;
         if (clicks <= 2) {
-            badge.setText("Aviso ocasional · Clique " + clicks);
+            badge.setText("Abertura ocasional · Clique " + clicks);
             badge.setTextColor(Color.parseColor("#065F46"));
             badgeBg.setColor(Color.parseColor("#D1FAE5"));
-            title.setText("Quer abrir " + catLabel + " rapidinho?");
-            body.setText("Por padrão o Véu mantém as cores originais e só quem você acompanha em " + appLabel + ". Se precisar olhar algo novo, você pode abrir por 3 minutos.");
+            title.setText("Quer liberar " + appLabel + " por pouco tempo?");
+            body.setText("O bloqueio sólido evita que a abstinência apareça na tela. Se precisar mesmo ver " + catLabel + ", abra por 3 minutos.");
             unlockMinutes = 3;
         } else if (clicks <= 4) {
-            badge.setText("Tentativa " + clicks + " · Hábito detectado");
+            badge.setText("Tentativa " + clicks + " · Atenção");
             badge.setTextColor(Color.parseColor("#92400E"));
             badgeBg.setColor(Color.parseColor("#FEF3C7"));
-            title.setText("Você clicou " + clicks + " vezes buscando novidades");
-            body.setText("Esse tipo de conteúdo costuma prender mais tempo do que parece. Quer mesmo abrir " + catLabel + " agora?");
+            title.setText("Você tentou abrir " + clicks + " vezes seguidas");
+            body.setText("Fechar sem olhar reduz a vontade em poucos segundos. Quer mesmo liberar " + catLabel + " em " + appLabel + "?");
             unlockMinutes = 2;
         } else {
             badge.setText("Clique " + clicks + " · Impulso alto");
             badge.setTextColor(Color.parseColor("#9F1239"));
             badgeBg.setColor(Color.parseColor("#FFE4E6"));
-            title.setText("Pausa rápida de 5 segundos");
-            body.setText("Percebemos " + clicks + " cliques seguidos tentando sair do seu filtro. Respire fundo antes de decidir.");
+            title.setText("Pausa de 5 segundos");
+            body.setText("Respire devagar. Depois da contagem você decide se continua protegido ou abre por 2 minutos.");
             countdownView.setVisibility(View.VISIBLE);
             countdownView.setText("5");
             unlockMinutes = 2;
         }
         badge.setBackground(badgeBg);
 
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-
-        // Primary button: keep filter closed
-        Button keepBtn = makeButton("Continuar só com quem eu sigo", true);
+        Button keepBtn = makeButton("Continuar protegido", true);
         LinearLayout.LayoutParams kLp = matchWrap();
         kLp.topMargin = dp(18);
         keepBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 prefs.incrementKeptCount();
-                prefs.setLastLog("Manteve " + catLabel + " fechado em " + appLabel + ".");
+                prefs.setLastLog("Manteve " + appLabel + " bloqueado.");
                 finish();
             }
         });
 
-        // Secondary button: temporary unlock
         final Button openBtn = makeButton("Abrir por " + unlockMinutes + " min", false);
         LinearLayout.LayoutParams oLp = matchWrap();
         oLp.topMargin = dp(8);
         openBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                prefs.unlockTemporarily(category, unlockMinutes);
-                prefs.setLastLog("Abriu " + catLabel + " por " + unlockMinutes + " min em " + appLabel + ".");
+                prefs.unlockTemporarily(pkg, category, unlockMinutes);
+                prefs.setLastLog("Liberou " + catLabel + " por " + unlockMinutes + " min em " + appLabel + ".");
                 VeuAccessibilityService.hideOverlayIfRunning();
                 finish();
             }
         });
 
-        card.addView(badge, badgeLp);
+        card.addView(badge, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        ));
         card.addView(title, tLp);
         card.addView(body, bLp);
         card.addView(countdownView, cLp);
         card.addView(keepBtn, kLp);
         card.addView(openBtn, oLp);
         root.addView(card, matchWrap());
-
         setContentView(root);
 
         if (clicks >= 5) {

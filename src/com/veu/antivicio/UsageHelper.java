@@ -4,8 +4,10 @@ import android.app.AppOpsManager;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Process;
 
 import java.util.ArrayList;
@@ -20,8 +22,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Reads real foreground usage statistics from Android UsageStatsManager
- * to identify where the user spends the most time and auto-enable matching rules.
+ * Reads real usage stats AND lists installed launchable apps so the user
+ * can choose exactly which apps Véu adapts to.
  */
 public final class UsageHelper {
 
@@ -29,19 +31,29 @@ public final class UsageHelper {
         public final String packageName;
         public final String label;
         public final long foregroundMs;
-        public final boolean monitored;
         public final String culprit;
 
-        public AppUsageRow(String packageName, String label, long foregroundMs, boolean monitored, String culprit) {
+        public AppUsageRow(String packageName, String label, long foregroundMs, String culprit) {
             this.packageName = packageName;
             this.label = label;
             this.foregroundMs = foregroundMs;
-            this.monitored = monitored;
             this.culprit = culprit;
         }
     }
 
-    public static final Set<String> MONITORED_PACKAGES = new HashSet<>(Arrays.asList(
+    public static final class InstalledApp {
+        public final String packageName;
+        public final String label;
+        public final boolean recommended;
+
+        public InstalledApp(String packageName, String label, boolean recommended) {
+            this.packageName = packageName;
+            this.label = label;
+            this.recommended = recommended;
+        }
+    }
+
+    public static final Set<String> DEFAULT_SOCIAL_PACKAGES = new HashSet<>(Arrays.asList(
             "com.instagram.android",
             "com.google.android.youtube",
             "com.zhiliaoapp.musically",
@@ -93,7 +105,6 @@ public final class UsageHelper {
         long startToday = cal.getTimeInMillis();
 
         Map<String, Long> totals = aggregate(usm, startToday, end);
-        // Fallback to last 24h if early in the day and today is sparse
         if (totals.isEmpty()) {
             totals = aggregate(usm, end - (24L * 60L * 60L * 1000L), end);
         }
@@ -102,12 +113,8 @@ public final class UsageHelper {
         for (Map.Entry<String, Long> e : totals.entrySet()) {
             String pkg = e.getKey();
             long ms = e.getValue();
-            if (ms < 60_000L) continue;
-            if (IGNORED_SYSTEM_PREFIXES.contains(pkg)) continue;
-
-            boolean monitored = MONITORED_PACKAGES.contains(pkg);
-            String label = resolveLabel(pm, pkg);
-            result.add(new AppUsageRow(pkg, label, ms, monitored, culpritForPackage(pkg)));
+            if (ms < 60_000L || IGNORED_SYSTEM_PREFIXES.contains(pkg)) continue;
+            result.add(new AppUsageRow(pkg, resolveLabel(pm, pkg), ms, culpritForPackage(pkg)));
         }
 
         Collections.sort(result, new Comparator<AppUsageRow>() {
@@ -121,6 +128,45 @@ public final class UsageHelper {
             return new ArrayList<>(result.subList(0, limit));
         }
         return result;
+    }
+
+    public static List<InstalledApp> getInstalledApps(Context ctx) {
+        List<InstalledApp> apps = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        PackageManager pm = ctx.getPackageManager();
+
+        // Always put popular social apps that exist on the device or commonly targeted at the top
+        Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+        mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+
+        try {
+            List<ResolveInfo> resolved = pm.queryIntentActivities(mainIntent, 0);
+            if (resolved != null) {
+                for (ResolveInfo ri : resolved) {
+                    if (ri == null || ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (pkg == null || seen.contains(pkg) || IGNORED_SYSTEM_PREFIXES.contains(pkg)) continue;
+                    seen.add(pkg);
+                    String label = resolveLabel(pm, pkg);
+                    apps.add(new InstalledApp(pkg, label, DEFAULT_SOCIAL_PACKAGES.contains(pkg)));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // Sort: recommended social apps first, then alphabetically
+        Collections.sort(apps, new Comparator<InstalledApp>() {
+            @Override
+            public int compare(InstalledApp a, InstalledApp b) {
+                if (a.recommended != b.recommended) return a.recommended ? -1 : 1;
+                return a.label.compareToIgnoreCase(b.label);
+            }
+        });
+        return apps;
+    }
+
+    public static String resolveAppLabel(Context ctx, String pkg) {
+        return resolveLabel(ctx.getPackageManager(), pkg);
     }
 
     private static Map<String, Long> aggregate(UsageStatsManager usm, long start, long end) {
@@ -152,14 +198,17 @@ public final class UsageHelper {
         if ("com.zhiliaoapp.musically".equals(pkg) || "com.ss.android.ugc.trill".equals(pkg)) return "TikTok";
         if ("com.twitter.android".equals(pkg)) return "X / Twitter";
         if ("com.facebook.katana".equals(pkg)) return "Facebook";
+        if ("com.instagram.barcelona".equals(pkg)) return "Threads";
         if ("com.kwai.video".equals(pkg)) return "Kwai";
+        if ("com.snapchat.android".equals(pkg)) return "Snapchat";
+        if ("com.reddit.frontpage".equals(pkg)) return "Reddit";
         return pkg;
     }
 
     public static String culpritForPackage(String pkg) {
         if ("com.instagram.android".equals(pkg)) return "Status, Reels e Explorar";
         if ("com.google.android.youtube".equals(pkg)) return "Shorts e autoplay";
-        if ("com.zhiliaoapp.musically".equals(pkg) || "com.ss.android.ugc.trill".equals(pkg)) return "Rolagem Para Você";
+        if ("com.zhiliaoapp.musically".equals(pkg) || "com.ss.android.ugc.trill".equals(pkg)) return "Para Você infinito";
         if ("com.kwai.video".equals(pkg)) return "Vídeos curtos";
         if ("com.twitter.android".equals(pkg)) return "Em alta e feed Para você";
         if ("com.facebook.katana".equals(pkg)) return "Stories e Reels";
@@ -178,34 +227,17 @@ public final class UsageHelper {
 
     public static void autoConfigureFromUsage(Context ctx, VeuPrefs prefs) {
         if (prefs.isAutoConfigured()) return;
-        List<AppUsageRow> top = getTopUsage(ctx, 6);
+        List<AppUsageRow> top = getTopUsage(ctx, 8);
         if (top.isEmpty()) return;
 
-        boolean hasInstaOrFb = false;
-        boolean hasShortVideo = false;
-        boolean hasNewsOrYt = false;
-
         for (AppUsageRow row : top) {
-            if ("com.instagram.android".equals(row.packageName) || "com.facebook.katana".equals(row.packageName)) {
-                hasInstaOrFb = true;
-                hasShortVideo = true;
-            }
-            if ("com.zhiliaoapp.musically".equals(row.packageName)
-                    || "com.ss.android.ugc.trill".equals(row.packageName)
-                    || "com.kwai.video".equals(row.packageName)) {
-                hasShortVideo = true;
-            }
-            if ("com.google.android.youtube".equals(row.packageName) || "com.twitter.android".equals(row.packageName)) {
-                hasNewsOrYt = true;
-                hasShortVideo = true;
+            if (DEFAULT_SOCIAL_PACKAGES.contains(row.packageName)) {
+                VeuPrefs.AppRule rule = prefs.getRule(row.packageName);
+                rule.enabled = true;
+                prefs.saveRule(rule);
             }
         }
-
-        prefs.setCategoryBlocked(VeuPrefs.CAT_STATUS, hasInstaOrFb || true);
-        prefs.setCategoryBlocked(VeuPrefs.CAT_DISCOVER, true);
-        prefs.setCategoryBlocked(VeuPrefs.CAT_SHORTS, hasShortVideo || true);
-        prefs.setCategoryBlocked(VeuPrefs.CAT_TRENDS, hasNewsOrYt || true);
         prefs.setAutoConfigured(true);
-        prefs.setLastLog("Filtro criado automaticamente com base no seu uso.");
+        prefs.setLastLog("Apps mais usados protegidos automaticamente.");
     }
 }

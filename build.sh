@@ -6,7 +6,8 @@ SDK="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="$SDK/build-tools/35.0.0"
 PLATFORM_JAR="$SDK/platforms/android-35/android.jar"
 OUT_DIR="$PROJECT_DIR/build"
-APK_NAME="veu-anti-vicio-v1.0.apk"
+APK_NAME="veu-anti-vicio-v2.0.apk"
+KEYSTORE="$PROJECT_DIR/veu-release.keystore"
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/compiled_res" "$OUT_DIR/gen" "$OUT_DIR/classes" "$OUT_DIR/dex"
@@ -41,14 +42,15 @@ cp "$OUT_DIR/app-unaligned.apk" "$OUT_DIR/app-with-dex.apk"
 (cd "$OUT_DIR/dex" && zip -q "$OUT_DIR/app-with-dex.apk" classes.dex)
 "$BUILD_TOOLS/zipalign" -f -p 4 "$OUT_DIR/app-with-dex.apk" "$OUT_DIR/app-aligned.apk"
 
-echo "6/6 Signing APK..."
-KEYSTORE="$OUT_DIR/veu-release.keystore"
-keytool -genkeypair -v \
-  -keystore "$KEYSTORE" \
-  -alias veu \
-  -keyalg RSA -keysize 2048 -validity 10000 \
-  -storepass android -keypass android \
-  -dname "CN=Veu Anti-Vicio, O=Veu, C=BR" >/dev/null 2>&1
+echo "6/6 Signing APK with persistent release keystore..."
+if [ ! -f "$KEYSTORE" ]; then
+  keytool -genkeypair -v \
+    -keystore "$KEYSTORE" \
+    -alias veu \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass android -keypass android \
+    -dname "CN=Veu Anti-Vicio, O=Veu, C=BR" >/dev/null 2>&1
+fi
 
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE" \

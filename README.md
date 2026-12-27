@@ -1,33 +1,29 @@
-# Véu — Filtro Anti-Vício (Android)
+# Véu 2.0 — Filtro Anti-Vício (Android)
 
-App Android leve e focado em **manter as cores originais dos apps** e **só o conteúdo de quem você acompanha**, tampando áreas viciantes (Status/Stories, Reels/Shorts/TikTok, Feed sugerido/Explorar e Em alta/Autoplay) com um véu discreto.
+App Android rápido e **sem abstinência**: cobre áreas viciantes com **superfície 100% opaca** (zero transparência, zero vazamento visual) e fecha/volta instantaneamente seções como Reels, Shorts, Explorar e *Para Você* — **adaptado para os apps que você escolher**.
 
-## O que o app faz
-1. **Lê seu uso real no aparelho** (`UsageStatsManager`) para mostrar onde você mais passa tempo — tudo fica apenas localmente no celular, sem servidor.
-2. **Mantém as cores originais dos apps** — nenhum modo cinza ou filtro de cor forçado.
-3. **Filtra áreas viciantes** em Instagram, YouTube, TikTok, Kwai, X e Facebook usando `AccessibilityService` + sobreposição suave (`SYSTEM_ALERT_WINDOW`).
-4. **Pergunta inteligente baseada no nível de clique**:
-   - Cliques 1–2: aviso ocasional (libera por 3 min se quiser).
-   - Cliques 3–4: lembra das tentativas repetidas (libera por 2 min).
-   - Cliques 5+: **pausa de respiração de 5 segundos** antes de permitir abrir.
+## Download direto no celular (Android 8.0+)
+- **[Baixar veu-anti-vicio-v2.0.apk](https://raw.githubusercontent.com/brucelee1985666-commits/veu-anti-vicio/main/releases/veu-anti-vicio-v2.0.apk)**
 
-## Como instalar no Android
-1. Baixe o APK direto no celular: **[veu-anti-vicio-v1.0.apk](https://github.com/brucelee1985666-commits/veu-anti-vicio/raw/main/releases/veu-anti-vicio-v1.0.apk)**
-2. Abra o arquivo baixado no celular e permita **Instalar apps desconhecidos** se o Android pedir.
-3. Abra o **Véu** e ative as 3 permissões guiadas na tela inicial:
-   - **Acesso ao uso do aparelho**
-   - **Sobreposição na tela**
-   - **Filtro automático (Acessibilidade)**
+## O que melhorou na v2.0
+- **100% opaco (`PixelFormat.OPAQUE`) e sem texto por padrão:** nada vaza por trás do véu, eliminando o efeito de abstinência/tentação.
+- **Muito mais rápido:** `notificationTimeout="0"`, varredura BFS de passagem única (sem consultas lentas repetidas) e interceptação imediata no clique da aba (`Reels`, `Shorts`, `Explorar`, `Para Você`) **antes** da tela aparecer.
+- **Adaptado por app:** escolha exatamente quais apps instalados quer filtrar e defina a ação individual de cada um:
+  1. **Bloquear e voltar** *(padrão)* — cobre sólido + executa Voltar na hora.
+  2. **Cobrir 100% opaco** — tampa a área de ponta a ponta sem vazar nada.
+  3. **Fechar o app imediatamente** — volta direto para a tela inicial.
+- **Abertura ocasional desligada por padrão** (quando ativada, exige segurar 1s no véu para abrir a pausa adaptativa por nível de clique).
+- **Mesma assinatura da v1.0:** instala direto por cima como atualização.
 
-> **Dica para Android 13, 14 e 15:** se a opção *Acessibilidade* aparecer bloqueada como "Configuração restrita", abra **Configurações → Apps → Véu → menu ⋮ (canto superior direito) → Permitir configurações restritas**, e depois volte para ativar o serviço.
-
-## Aviso sobre compatibilidade
-Apps como Instagram, YouTube e TikTok mudam seus IDs internos periodicamente. O Véu combina busca por ID e texto em português/inglês para cobrir o máximo de versões sem alterar suas contas nem enviar dados para fora do aparelho.
+## Como instalar
+1. Baixe `veu-anti-vicio-v2.0.apk` pelo link acima e abra no celular.
+2. Permita instalar apps desconhecidos se o Android pedir.
+3. No app, ative **Acesso ao uso**, **Sobreposição sólida** e **Acessibilidade em tempo real**.
+   - **Android 13/14/15:** se Acessibilidade aparecer bloqueada, abra **Configurações → Apps → Véu → menu ⋮ → Permitir configurações restritas**.
+4. Toque em **`+ Escolher ou adicionar apps`** e ajuste cada app como preferir.
 
 ## Compilar do código-fonte
-Requisitos: Java 11+ e Android SDK (`android-35` + `build-tools 35.0.0`).
 ```bash
 chmod +x build.sh
 ./build.sh
 ```
-O APK assinado será gerado em `build/veu-anti-vicio-v1.0.apk`.
