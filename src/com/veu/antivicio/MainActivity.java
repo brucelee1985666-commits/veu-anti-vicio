@@ -92,7 +92,7 @@ public final class MainActivity extends Activity {
         tcLp.leftMargin = dp(12);
 
         TextView title = new TextView(this);
-        title.setText("Véu 2.0");
+        title.setText("Véu 2.1");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#18181B"));
@@ -125,7 +125,9 @@ public final class MainActivity extends Activity {
 
         boolean hasUsage = UsageHelper.hasUsageAccess(this);
         boolean hasOverlay = Settings.canDrawOverlays(this);
-        boolean hasAcc = isAccessibilityEnabled();
+        boolean accSettingOn = isAccessibilityEnabled();
+        boolean accRunning = VeuAccessibilityService.isRunning();
+        boolean hasAcc = accSettingOn && accRunning;
 
         permCard.addView(makePermRow("Acesso ao uso", "Detecta onde você mais passa tempo", hasUsage, new View.OnClickListener() {
             @Override
@@ -141,7 +143,12 @@ public final class MainActivity extends Activity {
             }
         }), topMargin(8));
 
-        permCard.addView(makePermRow("Acessibilidade em tempo real", "Fecha Reels/Shorts antes de aparecerem", hasAcc, new View.OnClickListener() {
+        String accDesc = accRunning
+                ? "Rodando agora em tempo real"
+                : accSettingOn
+                    ? "Ativada nas Configs, mas parada — desligue e ligue novamente!"
+                    : "Fecha Reels/Shorts antes de aparecerem";
+        permCard.addView(makePermRow("Acessibilidade em tempo real", accDesc, hasAcc, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -150,16 +157,56 @@ public final class MainActivity extends Activity {
 
         if (!hasAcc) {
             TextView tip = new TextView(this);
-            tip.setText("Android 13+: se Acessibilidade estiver bloqueada, abra Configurações → Apps → Véu → ⋮ → Permitir configurações restritas.");
+            tip.setText(accSettingOn
+                    ? "Após atualizar o app, o Android às vezes pausa o serviço: toque acima, DESLIGUE e LIGUE o Véu novamente."
+                    : "Android 13+: se Acessibilidade estiver bloqueada, abra Configurações → Apps → Véu → ⋮ → Permitir configurações restritas.");
             tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             tip.setTextColor(Color.parseColor("#52525B"));
             tip.setPadding(dp(12), dp(10), dp(12), dp(10));
             GradientDrawable tipBg = new GradientDrawable();
-            tipBg.setColor(Color.parseColor("#F4F4F5"));
+            tipBg.setColor(Color.parseColor(accSettingOn ? "#FEF3C7" : "#F4F4F5"));
             tipBg.setCornerRadius(dp(12));
             tip.setBackground(tipBg);
             permCard.addView(tip, topMargin(10));
         }
+
+        // Live Diagnostic Line + Real Overlay Test Button
+        LinearLayout diagBox = new LinearLayout(this);
+        diagBox.setOrientation(LinearLayout.VERTICAL);
+        diagBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable diagBg = new GradientDrawable();
+        diagBg.setColor(Color.parseColor("#F8FAFC"));
+        diagBg.setCornerRadius(dp(12));
+        diagBg.setStroke(dp(1), Color.parseColor("#E2E8F0"));
+        diagBox.setBackground(diagBg);
+
+        TextView diagTxt = new TextView(this);
+        diagTxt.setText("Diagnóstico ao vivo\n"
+                + "• Serviço rodando: " + (accRunning ? "SIM" : "NÃO") + "\n"
+                + "• Último app visto: " + prefs.getDebugPkg() + "\n"
+                + "• Status: " + prefs.getDebugStatus());
+        diagTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        diagTxt.setTextColor(Color.parseColor("#334155"));
+        diagTxt.setLineSpacing(0, 1.25f);
+        diagBox.addView(diagTxt);
+
+        Button testOverlayBtn = makeSecondaryButton("Testar cobertura sólida (1,6s)");
+        testOverlayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!Settings.canDrawOverlays(MainActivity.this)) {
+                    Toast.makeText(MainActivity.this, "Ative \"Sobreposição sólida\" primeiro!", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                int w = getResources().getDisplayMetrics().widthPixels;
+                int h = getResources().getDisplayMetrics().heightPixels;
+                new OverlayManager(MainActivity.this, prefs).testSolidBanner(w, h / 3);
+                Toast.makeText(MainActivity.this, "Cobertura sólida exibida no topo!", Toast.LENGTH_SHORT).show();
+            }
+        });
+        diagBox.addView(testOverlayBtn, topMargin(8));
+        permCard.addView(diagBox, topMargin(10));
+
         contentContainer.addView(permCard, topMargin(14));
 
         // 2. Anti-craving Mode Card

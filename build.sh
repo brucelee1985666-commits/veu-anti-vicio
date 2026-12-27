@@ -6,7 +6,7 @@ SDK="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="$SDK/build-tools/35.0.0"
 PLATFORM_JAR="$SDK/platforms/android-35/android.jar"
 OUT_DIR="$PROJECT_DIR/build"
-APK_NAME="veu-anti-vicio-v2.0.apk"
+APK_NAME="veu-anti-vicio-v2.1.apk"
 KEYSTORE="$PROJECT_DIR/veu-release.keystore"
 
 rm -rf "$OUT_DIR"

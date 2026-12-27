@@ -1,9 +1,9 @@
-# Véu 2.0 — Filtro Anti-Vício (Android)
+# Véu 2.1 — Filtro Anti-Vício (Android)
 
 App Android rápido e **sem abstinência**: cobre áreas viciantes com **superfície 100% opaca** (zero transparência, zero vazamento visual) e fecha/volta instantaneamente seções como Reels, Shorts, Explorar e *Para Você* — **adaptado para os apps que você escolher**.
 
 ## Download direto no celular (Android 8.0+)
-- **[Baixar veu-anti-vicio-v2.0.apk](https://raw.githubusercontent.com/brucelee1985666-commits/veu-anti-vicio/main/releases/veu-anti-vicio-v2.0.apk)**
+- **[Baixar veu-anti-vicio-v2.1.apk](https://raw.githubusercontent.com/brucelee1985666-commits/veu-anti-vicio/main/releases/veu-anti-vicio-v2.1.apk)**
 
 ## O que melhorou na v2.0
 - **100% opaco (`PixelFormat.OPAQUE`) e sem texto por padrão:** nada vaza por trás do véu, eliminando o efeito de abstinência/tentação.

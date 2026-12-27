@@ -257,6 +257,22 @@ public final class VeuPrefs {
         sp.edit().putString(KEY_LAST_LOG, text).apply();
     }
 
+    public String getDebugPkg() {
+        return sp.getString("debug_pkg", "—");
+    }
+
+    public void setDebugPkg(String pkg) {
+        sp.edit().putString("debug_pkg", pkg == null ? "—" : pkg).apply();
+    }
+
+    public String getDebugStatus() {
+        return sp.getString("debug_status", "Aguardando primeiro evento...");
+    }
+
+    public void setDebugStatus(String status) {
+        sp.edit().putString("debug_status", status == null ? "" : status).apply();
+    }
+
     public static String defaultActionFor(String pkg) {
         if ("com.zhiliaoapp.musically".equals(pkg)
                 || "com.ss.android.ugc.trill".equals(pkg)

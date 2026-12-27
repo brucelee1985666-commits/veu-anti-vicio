@@ -6,6 +6,8 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -15,15 +17,16 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * High-speed, 100% OPAQUE solid overlay manager.
- * Zero transparency, zero blur peeking, zero fade animations — so covered
- * addictive sections NEVER leak through and trigger craving.
- * Runs synchronously on the main thread for minimum latency.
+ * High-speed, 100% opaque solid overlay manager with OEM fallback.
+ * Uses PixelFormat.OPAQUE first; if an OEM rejects OPAQUE on TYPE_APPLICATION_OVERLAY,
+ * falls back automatically to PixelFormat.TRANSLUCENT with a 100% alpha solid color (0xFF...).
+ * Records any error into VeuPrefs so failures are never silent.
  */
 public final class OverlayManager {
     private final Context ctx;
     private final WindowManager wm;
     private final VeuPrefs prefs;
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     private LinearLayout veilView;
     private TextView labelView;
@@ -34,6 +37,7 @@ public final class OverlayManager {
     private boolean currentDark;
     private boolean currentSilent;
     private boolean isShowing = false;
+    private boolean useTranslucentFallback = false;
 
     public OverlayManager(Context ctx, VeuPrefs prefs) {
         this.ctx = ctx.getApplicationContext();
@@ -45,44 +49,31 @@ public final class OverlayManager {
         return Settings.canDrawOverlays(ctx);
     }
 
-    /**
-     * Immediately covers the target region with a 100% solid, edge-to-edge surface.
-     * No animation, no Handler delay, no corner gaps.
-     */
     public void showSolidImmediate(String pkg, String category, String appLabel, Rect bounds, boolean darkSurface) {
-        if (!canDrawOverlays() || wm == null || bounds == null || bounds.width() < 40 || bounds.height() < 40) {
+        if (!canDrawOverlays()) {
+            prefs.setDebugStatus("ERRO: permissão Sobreposição não concedida");
             hideImmediate();
             return;
         }
+        if (wm == null || bounds == null || bounds.width() < 40 || bounds.height() < 40) {
+            hideImmediate();
+            return;
+        }
+
+        boolean silent = prefs.isSilentMode();
+        currentPkg = pkg;
+        currentCategory = category;
+        currentAppLabel = appLabel;
+
+        if (veilView == null) {
+            buildSolidView();
+        }
+        if (darkSurface != currentDark || silent != currentSilent || !isShowing) {
+            applyStyle(darkSurface, silent, category);
+        }
+
+        WindowManager.LayoutParams lp = buildParams(bounds, useTranslucentFallback);
         try {
-            boolean silent = prefs.isSilentMode();
-            currentPkg = pkg;
-            currentCategory = category;
-            currentAppLabel = appLabel;
-
-            if (veilView == null) {
-                buildSolidView();
-            }
-            if (darkSurface != currentDark || silent != currentSilent || !isShowing) {
-                applyStyle(darkSurface, silent, category);
-            }
-
-            // Use OPAQUE pixel format — guarantees ZERO bleed-through from the app underneath
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    bounds.width(),
-                    bounds.height(),
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                    PixelFormat.OPAQUE
-            );
-            lp.windowAnimations = 0; // Zero enter/exit animation
-            lp.gravity = Gravity.TOP | Gravity.START;
-            lp.x = bounds.left;
-            lp.y = bounds.top;
-
             if (!isShowing) {
                 wm.addView(veilView, lp);
                 isShowing = true;
@@ -91,9 +82,43 @@ public final class OverlayManager {
                 wm.updateViewLayout(veilView, lp);
                 currentBounds = new Rect(bounds);
             }
-        } catch (Throwable ignored) {
-            isShowing = false;
+        } catch (Throwable firstErr) {
+            if (!useTranslucentFallback) {
+                // Retry with TRANSLUCENT format + 100% opaque 0xFF color for Samsung/Xiaomi/Motorola quirks
+                useTranslucentFallback = true;
+                try {
+                    WindowManager.LayoutParams retryLp = buildParams(bounds, true);
+                    if (isShowing) {
+                        wm.updateViewLayout(veilView, retryLp);
+                    } else {
+                        wm.addView(veilView, retryLp);
+                        isShowing = true;
+                    }
+                    currentBounds = new Rect(bounds);
+                    prefs.setDebugStatus("Overlay ativo (modo compat. OEM)");
+                } catch (Throwable secondErr) {
+                    isShowing = false;
+                    prefs.setDebugStatus("ERRO overlay: " + secondErr.getClass().getSimpleName());
+                }
+            } else {
+                isShowing = false;
+                prefs.setDebugStatus("ERRO overlay: " + firstErr.getClass().getSimpleName());
+            }
         }
+    }
+
+    /**
+     * Proves immediately inside MainActivity that WindowManager overlay works on this device.
+     */
+    public void testSolidBanner(int widthPx, int heightPx) {
+        Rect r = new Rect(0, 0, widthPx, heightPx);
+        showSolidImmediate("com.veu.antivicio", VeuPrefs.CAT_SHORTS, "Teste", r, true);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                hideImmediate();
+            }
+        }, 1600);
     }
 
     public void hideImmediate() {
@@ -110,6 +135,25 @@ public final class OverlayManager {
         }
     }
 
+    private WindowManager.LayoutParams buildParams(Rect bounds, boolean translucentFormat) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                bounds.width(),
+                bounds.height(),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                translucentFormat ? PixelFormat.TRANSLUCENT : PixelFormat.OPAQUE
+        );
+        lp.windowAnimations = 0;
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = bounds.left;
+        lp.y = bounds.top;
+        return lp;
+    }
+
     private void buildSolidView() {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -122,7 +166,6 @@ public final class OverlayManager {
         labelView.setGravity(Gravity.CENTER);
         box.addView(labelView);
 
-        // Long-press (only if user explicitly enabled occasional unlock) avoids accidental craving taps
         box.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
@@ -148,12 +191,11 @@ public final class OverlayManager {
     private void applyStyle(boolean darkSurface, boolean silent, String category) {
         currentDark = darkSurface;
         currentSilent = silent;
-        // 100% solid opaque flat color matching native app background — looks seamless, ZERO leak!
-        int bgColor = darkSurface ? Color.rgb(0, 0, 0) : Color.rgb(255, 255, 255);
+        // 100% alpha solid ARGB — zero transparency even in TRANSLUCENT fallback mode!
+        int bgColor = darkSurface ? 0xFF000000 : 0xFFFFFFFF;
         veilView.setBackgroundColor(bgColor);
 
         if (silent) {
-            // Completely clean surface — does NOT remind the brain what is hidden!
             labelView.setVisibility(View.GONE);
         } else {
             labelView.setVisibility(View.VISIBLE);
